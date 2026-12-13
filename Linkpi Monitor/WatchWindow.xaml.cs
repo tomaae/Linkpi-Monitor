@@ -32,8 +32,7 @@ public partial class WatchWindow : Window
     private Task? _shutdownTask;
     private bool _snapshotBusy;
     private bool _closeReady;
-    private readonly bool _hasConfiguredAspectRatio;
-    private readonly string? _vlcAspectRatio;
+    private readonly VideoGeometry _channelVideoGeometry;
     private Media? _media;
     private volatile bool _hasVideoOutput;
     private volatile bool _isClosing;
@@ -51,10 +50,8 @@ public partial class WatchWindow : Window
 
         _channelName = channel.Name;
         _streamUri = channel.WatchUri;
-        var geometry = VideoGeometry.FromChannel(channel);
-        _videoAspectRatio = geometry.AspectRatio;
-        _hasConfiguredAspectRatio = geometry.IsKnown;
-        _vlcAspectRatio = geometry.VlcAspectRatio;
+        _channelVideoGeometry = VideoGeometry.FromChannel(channel);
+        _videoAspectRatio = _channelVideoGeometry.AspectRatio;
         SizeWindowForAspectRatio();
         Title = $"{channel.Name} — LinkPi Monitor";
         ChannelNameText.Text = channel.Name;
@@ -169,8 +166,7 @@ public partial class WatchWindow : Window
     {
         try
         {
-            var frame = await FrameSnapshot.CaptureAsync(path => _mediaPlayer.TakeSnapshot(0, path, 0, 0),
-                _snapshotCancellation.Token);
+            var frame = await FrameSnapshot.CaptureAsync(CaptureSnapshot, _snapshotCancellation.Token);
             _snapshotCancellation.Token.ThrowIfCancellationRequested();
             if (saveToFile)
             {
@@ -195,6 +191,16 @@ public partial class WatchWindow : Window
             _snapshotBusy = false;
             ApplySnapshotButtonState();
         }
+    }
+
+    private bool CaptureSnapshot(string path)
+    {
+        uint frameWidth = 0;
+        uint frameHeight = 0;
+        var (width, height) = _mediaPlayer.Size(0, ref frameWidth, ref frameHeight)
+            ? _channelVideoGeometry.GetSnapshotSize(frameWidth, frameHeight)
+            : (0u, 0u);
+        return _mediaPlayer.TakeSnapshot(0, path, width, height);
     }
 
     private bool CanCaptureSnapshot() => _hasVideoOutput && !_isClosing && !_snapshotBusy;
@@ -262,9 +268,9 @@ public partial class WatchWindow : Window
 
     private void ApplyConfiguredAspectRatio()
     {
-        if (!_isClosing && _vlcAspectRatio is not null)
+        if (!_isClosing && _channelVideoGeometry.VlcAspectRatio is { } aspectRatio)
         {
-            _mediaPlayer.AspectRatio = _vlcAspectRatio;
+            _mediaPlayer.AspectRatio = aspectRatio;
         }
     }
 
@@ -309,7 +315,7 @@ public partial class WatchWindow : Window
     {
         uint width = 0;
         uint height = 0;
-        if (_hasConfiguredAspectRatio || _isClosing || !_mediaPlayer.Size(0, ref width, ref height) || height == 0)
+        if (_channelVideoGeometry.IsKnown || _isClosing || !_mediaPlayer.Size(0, ref width, ref height) || height == 0)
         {
             return;
         }

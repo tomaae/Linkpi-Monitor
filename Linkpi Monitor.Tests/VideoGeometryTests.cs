@@ -113,6 +113,37 @@ public sealed class VideoGeometryTests
     }
 
     [Theory]
+    [InlineData("0", "0", "0", 1920, 1080, 1920, 1080)]
+    [InlineData("0", "0", "0", 640, 480, 640, 360)]
+    [InlineData("240", "240", "0", 1920, 1080, 1440, 1080)]
+    [InlineData("0", "0", "90", 1920, 1080, 608, 1080)]
+    public void SnapshotFitsTheWatchAspectRatio(
+        string cropLeft,
+        string cropRight,
+        string rotation,
+        uint frameWidth,
+        uint frameHeight,
+        uint expectedWidth,
+        uint expectedHeight)
+    {
+        var geometry = VideoGeometry.FromChannel(TestDevices.Channel(
+            width: 1920, height: 1080, left: cropLeft, right: cropRight, rotate: rotation));
+
+        Assert.Equal((expectedWidth, expectedHeight), geometry.GetSnapshotSize(frameWidth, frameHeight));
+    }
+
+    [Theory]
+    [InlineData(false, 640, 480)]
+    [InlineData(true, 0, 1080)]
+    [InlineData(true, 1920, 0)]
+    public void SnapshotUsesNativeSizingWhenDimensionsAreUnknown(bool isKnown, uint frameWidth, uint frameHeight)
+    {
+        var geometry = new VideoGeometry(16d / 9d, isKnown, null);
+
+        Assert.Equal((0u, 0u), geometry.GetSnapshotSize(frameWidth, frameHeight));
+    }
+
+    [Theory]
     [InlineData(16d / 9d, 365, 170, 302.222222, 170)]
     [InlineData(4d / 3d, 365, 170, 226.666667, 170)]
     [InlineData(9d / 16d, 365, 170, 95.625, 170)]

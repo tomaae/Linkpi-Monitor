@@ -60,6 +60,17 @@ internal readonly record struct VideoGeometry(
         return (Math.Max(1, width), Math.Max(1, height));
     }
 
+    public (uint Width, uint Height) GetSnapshotSize(uint frameWidth, uint frameHeight)
+    {
+        if (!IsKnown || frameWidth == 0 || frameHeight == 0)
+        {
+            return (0, 0);
+        }
+
+        var (width, height) = FitWithin(frameWidth, frameHeight);
+        return ((uint)Math.Round(width), (uint)Math.Round(height));
+    }
+
     private static bool TryParseVideoSize(string value, out int width, out int height)
     {
         width = 0;
