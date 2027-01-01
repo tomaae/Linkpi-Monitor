@@ -37,7 +37,9 @@ Built with C# 14, .NET 10 WPF, and LibVLCSharp.
 
 ### Watch
 
-Watch opens the selected channel's advertised RTSP stream at native size, scaling it down if needed to fit the monitor. The header shows the current zoom percentage. Right-click the video and choose **Resize to native size** to return to 100% or the largest size that fits the current monitor. The player follows the effective source proportions after crop and rotation, and includes local mute, copy-frame, and save-frame controls. The same frame commands are available by right-clicking the video. Capture and file processing run in the background; success is reported only after the PNG is verified and copied or saved. Save captures the frame before opening the filename dialog.
+Watch opens the selected channel's advertised RTSP stream at native size, scaling it down if needed to fit the monitor. Hold **Ctrl** and scroll over the video to adjust zoom up to 100%. The header shows the current zoom, and scrollbars appear when the video extends beyond the visible area. Right-click the video and choose **Resize to native size** to return to 100% or the largest size that fits the current monitor.
+
+The player follows the effective source proportions after crop and rotation and includes a local mute control. **Copy frame** and **Save frame** capture the full frame at any zoom or scroll position. Both commands are also available by right-clicking the video. Capture and file processing run in the background. Success is reported only after the PNG is verified and copied or saved. Save captures the frame before opening the filename dialog.
 
 ![Embedded Watch window showing Linkpi1 HDMI](docs/screenshots/watch-window.png)
 

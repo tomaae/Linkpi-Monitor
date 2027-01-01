@@ -22,7 +22,7 @@
                     <DockPanel Margin="0,3,8,0">
                         <TextBlock x:Name="ZoomText" DockPanel.Dock="Right" FontSize="11" Margin="8,0,0,0"
                                    Foreground="{StaticResource MutedTextBrush}" Visibility="Collapsed"
-                                   ToolTip="Video size relative to native resolution" />
+                                   ToolTip="Hold Ctrl and scroll over the video to adjust zoom" />
                         <TextBlock x:Name="StreamAddressText" Foreground="{StaticResource MutedTextBrush}"
                                    FontSize="11" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
@@ -40,11 +40,17 @@
             </Grid>
         </Border>
 
-        <Border x:Name="VideoHost" Grid.Row="1" Background="Black" SizeChanged="VideoHost_SizeChanged">
-            <vlc:VideoView x:Name="VideoView" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid x:Name="VideoHost" Grid.Row="1" Background="Black" SizeChanged="VideoHost_SizeChanged"
+              PreviewMouseWheel="Video_PreviewMouseWheel">
+            <ScrollViewer x:Name="VideoScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
+                          ScrollChanged="VideoScroll_ScrollChanged">
+                <Border x:Name="VideoExtent" Width="0" Height="0" />
+            </ScrollViewer>
+            <vlc:VideoView x:Name="VideoView" HorizontalAlignment="Left" VerticalAlignment="Top">
                 <!-- LibVLC renders into a native child window. A tiny non-zero alpha makes this
                      overlay participate in WPF hit testing without visibly tinting the video. -->
-                <Grid Background="#02000000" ContextMenuOpening="VideoOverlay_ContextMenuOpening">
+                <Grid Background="#02000000" ContextMenuOpening="VideoOverlay_ContextMenuOpening"
+                      PreviewMouseWheel="Video_PreviewMouseWheel">
                     <Grid.ContextMenu>
                         <ContextMenu>
                             <MenuItem x:Name="NativeSizeMenuItem" Header="Resize to native size" Click="NativeSizeMenuItem_Click" />
@@ -60,6 +66,6 @@
                     </Border>
                 </Grid>
             </vlc:VideoView>
-        </Border>
+        </Grid>
     </Grid>
 </Window>

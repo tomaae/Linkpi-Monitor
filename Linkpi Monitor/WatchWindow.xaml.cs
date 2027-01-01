@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -41,7 +42,8 @@ public partial class WatchWindow : Window
     private bool _canRestartPlayback;
     private VideoGeometry _videoGeometry;
     private Size _nativeVideoSize = Size.Empty;
-    private Size _fittedWindowSize = Size.Empty;
+    private nint _videoSurface;
+    private double? _manualZoom;
 
     public WatchWindow(ChannelDisplay channel)
     {
@@ -90,6 +92,7 @@ public partial class WatchWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        AttachScrollableVideoSurface();
         var dpi = VisualTreeHelper.GetDpi(this);
         FitWindowToVideo(new Size(VideoHost.ActualWidth * dpi.DpiScaleX, VideoHost.ActualHeight * dpi.DpiScaleY));
         StartPlayback();
@@ -165,6 +168,7 @@ public partial class WatchWindow : Window
     {
         if (_nativeVideoSize.IsEmpty || _isClosing) return;
 
+        _manualZoom = null;
         WindowState = WindowState.Normal;
         UpdateLayout();
         FitWindowToVideo(_nativeVideoSize);
@@ -284,10 +288,36 @@ public partial class WatchWindow : Window
         MessageBox.Show(this, $"{message}\n\n{exception.Message}", "Snapshot failed",
             MessageBoxButton.OK, MessageBoxImage.Error);
 
-    private void VideoHost_SizeChanged(object sender, SizeChangedEventArgs e) => ResizeVideoToAspectRatio();
+    private void VideoHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateVideoZoom();
 
     private void Window_DpiChanged(object sender, DpiChangedEventArgs e) =>
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ResizeVideoToAspectRatio);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateVideoZoom);
+
+    private void Video_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_isClosing || _videoSurface == 0 || _nativeVideoSize.IsEmpty ||
+            (Keyboard.Modifiers & ModifierKeys.Control) == 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var current = VideoExtent.Width * dpi.DpiScaleX / _nativeVideoSize.Width;
+        var zoom = Math.Clamp(current + 0.1 * e.Delta / Mouse.MouseWheelDeltaForOneLine, Math.Min(0.1, current), 1);
+        if (Math.Abs(zoom - current) < 0.0001) return;
+
+        // Keep the center of the visible frame in place while the scroll extent changes.
+        var centerX = (VideoScroll.HorizontalOffset + VideoView.Width / 2) / VideoExtent.Width;
+        var centerY = (VideoScroll.VerticalOffset + VideoView.Height / 2) / VideoExtent.Height;
+        _manualZoom = zoom;
+        UpdateVideoZoom();
+        VideoScroll.UpdateLayout();
+        VideoScroll.ScrollToHorizontalOffset(Math.Max(0, centerX * VideoExtent.Width - VideoView.Width / 2));
+        VideoScroll.ScrollToVerticalOffset(Math.Max(0, centerY * VideoExtent.Height - VideoView.Height / 2));
+    }
+
+    private void VideoScroll_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateVideoViewport();
 
     private void ApplyConfiguredAspectRatio()
     {
@@ -311,7 +341,6 @@ public partial class WatchWindow : Window
         var windowWidth = Math.Clamp(videoWidth / dpi.DpiScaleX + chromeWidth, MinWidth, workArea.Width);
         var windowHeight = Math.Clamp(videoHeight / dpi.DpiScaleY + chromeHeight, MinHeight, workArea.Height);
 
-        _fittedWindowSize = new Size(windowWidth, windowHeight);
         var centeredLeft = Left + (ActualWidth - windowWidth) / 2;
         var centeredTop = Top + (ActualHeight - windowHeight) / 2;
 
@@ -321,10 +350,10 @@ public partial class WatchWindow : Window
         Width = windowWidth;
         Height = windowHeight;
         UpdateLayout();
-        ResizeVideoToAspectRatio();
+        UpdateVideoZoom();
     }
 
-    private void ResizeVideoToAspectRatio()
+    private void UpdateVideoZoom()
     {
         if (_isClosing || VideoHost.ActualWidth <= 0 || VideoHost.ActualHeight <= 0 || _videoGeometry.AspectRatio <= 0)
         {
@@ -332,26 +361,69 @@ public partial class WatchWindow : Window
         }
 
         var dpi = VisualTreeHelper.GetDpi(this);
-        var maximumWidth = VideoHost.ActualWidth * dpi.DpiScaleX;
-        var maximumHeight = VideoHost.ActualHeight * dpi.DpiScaleY;
-
-        // The controls impose a minimum window size. Keep small streams at 1:1
-        // within that window, and let manual resizing scale the video normally.
-        if (!_nativeVideoSize.IsEmpty && !_fittedWindowSize.IsEmpty && WindowState == WindowState.Normal &&
-            Math.Abs(ActualWidth - _fittedWindowSize.Width) * dpi.DpiScaleX < 1 &&
-            Math.Abs(ActualHeight - _fittedWindowSize.Height) * dpi.DpiScaleY < 1)
+        var maximumWidth = Math.Floor(VideoHost.ActualWidth * dpi.DpiScaleX);
+        var maximumHeight = Math.Floor(VideoHost.ActualHeight * dpi.DpiScaleY);
+        if (!_nativeVideoSize.IsEmpty)
         {
             maximumWidth = Math.Min(maximumWidth, _nativeVideoSize.Width);
             maximumHeight = Math.Min(maximumHeight, _nativeVideoSize.Height);
         }
 
-        var (width, height) = _videoGeometry.FitWithin(maximumWidth, maximumHeight);
-        VideoView.Width = width / dpi.DpiScaleX;
-        VideoView.Height = height / dpi.DpiScaleY;
+        var (width, height) = _manualZoom is double zoom
+            ? (_nativeVideoSize.Width * zoom, _nativeVideoSize.Height * zoom)
+            : _videoGeometry.FitWithin(maximumWidth, maximumHeight);
+        VideoExtent.Width = width / dpi.DpiScaleX;
+        VideoExtent.Height = height / dpi.DpiScaleY;
+        var overflows = _manualZoom.HasValue &&
+            (VideoExtent.Width > VideoHost.ActualWidth || VideoExtent.Height > VideoHost.ActualHeight);
+        var scrollBars = overflows ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        VideoScroll.HorizontalScrollBarVisibility = scrollBars;
+        VideoScroll.VerticalScrollBarVisibility = scrollBars;
+        UpdateVideoViewport();
+
         if (!_nativeVideoSize.IsEmpty)
         {
             ZoomText.Text = $"Zoom {100 * width / _nativeVideoSize.Width:0.#}%";
             ZoomText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void UpdateVideoViewport()
+    {
+        if (_isClosing || VideoScroll.ViewportWidth <= 0 || VideoScroll.ViewportHeight <= 0) return;
+
+        var width = Math.Min(VideoExtent.Width, VideoScroll.ViewportWidth);
+        var height = Math.Min(VideoExtent.Height, VideoScroll.ViewportHeight);
+        VideoView.Width = width;
+        VideoView.Height = height;
+        VideoView.Margin = new Thickness(
+            (VideoScroll.ViewportWidth - width) / 2,
+            (VideoScroll.ViewportHeight - height) / 2, 0, 0);
+
+        if (_videoSurface == 0) return;
+
+        var dpi = VisualTreeHelper.GetDpi(VideoView);
+        const uint noZOrderOrActivation = 0x0014;
+        SetWindowPos(_videoSurface, 0,
+            -(int)Math.Round(VideoScroll.HorizontalOffset * dpi.DpiScaleX),
+            -(int)Math.Round(VideoScroll.VerticalOffset * dpi.DpiScaleY),
+            Math.Max(1, (int)Math.Round(VideoExtent.Width * dpi.DpiScaleX)),
+            Math.Max(1, (int)Math.Round(VideoExtent.Height * dpi.DpiScaleY)),
+            noZOrderOrActivation);
+    }
+
+    private void AttachScrollableVideoSurface()
+    {
+        var viewport = _mediaPlayer.Hwnd;
+        if (viewport == 0) return;
+
+        // WPF clipping does not affect a hosted HWND. The native child can pan
+        // behind the viewport, while the WPF overlay stays inside its bounds.
+        const uint childVisibleClipChildren = 0x52000000;
+        _videoSurface = CreateWindowEx(0, "static", "", childVisibleClipChildren, 0, 0, 1, 1, viewport, 0, 0, 0);
+        if (_videoSurface != 0)
+        {
+            _mediaPlayer.Hwnd = _videoSurface;
         }
     }
 
@@ -381,7 +453,7 @@ public partial class WatchWindow : Window
         }
         else
         {
-            ResizeVideoToAspectRatio();
+            UpdateVideoZoom();
         }
     }
 
@@ -401,6 +473,14 @@ public partial class WatchWindow : Window
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint MonitorFromWindow(nint window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint CreateWindowEx(uint extendedStyle, string className, string title, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
