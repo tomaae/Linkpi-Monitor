@@ -67,9 +67,12 @@ internal readonly record struct VideoGeometry(
             return (0, 0);
         }
 
-        var (width, height) = FitWithin(frameWidth, frameHeight);
+        var (width, height) = GetPlaybackSize(frameWidth, frameHeight);
         return ((uint)Math.Round(width), (uint)Math.Round(height));
     }
+
+    public (double Width, double Height) GetPlaybackSize(uint frameWidth, uint frameHeight) =>
+        IsKnown ? FitWithin(frameWidth, frameHeight) : (frameWidth, frameHeight);
 
     private static bool TryParseVideoSize(string value, out int width, out int height)
     {

@@ -144,6 +144,27 @@ public sealed class VideoGeometryTests
     }
 
     [Theory]
+    [InlineData(0, 0, "0", "0", 720, 576, 720, 576)]
+    [InlineData(1920, 1080, "0", "0", 1280, 720, 1280, 720)]
+    [InlineData(1920, 1080, "480", "0", 1920, 1080, 1440, 1080)]
+    [InlineData(1920, 1080, "0", "90", 1920, 1080, 607.5, 1080)]
+    public void NativePlaybackSizeUsesDecodedFrameBoundsAndEffectiveAspect(
+        int sourceWidth,
+        int sourceHeight,
+        string cropLeft,
+        string rotation,
+        uint frameWidth,
+        uint frameHeight,
+        double expectedWidth,
+        double expectedHeight)
+    {
+        var geometry = VideoGeometry.FromChannel(TestDevices.Channel(
+            width: sourceWidth, height: sourceHeight, left: cropLeft, rotate: rotation));
+
+        Assert.Equal((expectedWidth, expectedHeight), geometry.GetPlaybackSize(frameWidth, frameHeight));
+    }
+
+    [Theory]
     [InlineData(16d / 9d, 365, 170, 302.222222, 170)]
     [InlineData(4d / 3d, 365, 170, 226.666667, 170)]
     [InlineData(9d / 16d, 365, 170, 95.625, 170)]
